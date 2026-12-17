@@ -68,7 +68,15 @@
       orderBy: (f, d) => query(fs, raw.orderBy(f, d || 'asc')),
       limit: (n) => query(fs, raw.limit(n)),
       get: () => wrapP(raw.get()),
-      onSnapshot: (next, error) => raw.onSnapshot((s) => next(s), (e) => { if (error) error(mapErr(e)); else console.error(e); }),
+      // Listen with metadata changes so the page hears when cached results are confirmed by the
+      // server (fromCache: false), like the original store; skip pure metadata noise otherwise.
+      onSnapshot: (next, error) => {
+        let first = true, cached = true;
+        return raw.onSnapshot({ includeMetadataChanges: true }, (s) => {
+          const fc = s.metadata.fromCache;
+          if (first || s.docChanges().length || (cached && !fc)) { first = false; cached = fc; next(s); }
+        }, (e) => { if (error) error(mapErr(e)); else console.error(e); });
+      },
     };
   }
   function colRef(fs, raw) {
@@ -170,7 +178,7 @@
         const [h, p] = window.KT_EMULATOR.firestore.split(':'); fs.useEmulator(h, +p);
       }
       fs.settings(s);
-      if (!window.KT_EMULATOR) fs.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+      fs.enablePersistence({ synchronizeTabs: true }).catch(() => {});
       let done = false;
       auth.onAuthStateChanged(async (u) => {
         if (done) { if (!u) location.reload(); return; } // signed out mid-session: start over
