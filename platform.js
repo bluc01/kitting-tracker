@@ -128,7 +128,13 @@
     const fail = (e) => { m.textContent = (e && e.code === 'auth/invalid-credential') ? 'Wrong email or password.' : (e && e.message) || 'Sign-in failed.'; };
     el.querySelector('#ktG').onclick = () => {
       const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
-      auth.signInWithPopup(p).catch((e) => { if (e && /popup/.test(e.code || '')) auth.signInWithRedirect(p).catch(fail); else fail(e); });
+      // Popup only: redirect sign-in breaks on iPhones because this site and the Firebase sign-in page are on different domains.
+      auth.signInWithPopup(p).catch((e) => {
+        const c = (e && e.code) || '';
+        if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') { m.textContent = 'Sign-in window closed before finishing. Tap the button to try again.'; return; }
+        if (c === 'auth/popup-blocked') { m.textContent = 'Your browser blocked the Google sign-in window. Allow pop-ups for this site, or sign in with email below.'; return; }
+        m.textContent = 'Google sign-in failed (' + (c || 'error') + '). You can sign in with email below instead.';
+      });
     };
     const go = () => auth.signInWithEmailAndPassword(el.querySelector('#ktE').value.trim(), el.querySelector('#ktP').value).catch(fail);
     el.querySelector('#ktEB').onclick = go;
