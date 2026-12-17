@@ -42,7 +42,7 @@
 <div id="adminUi" hidden>
 <section>
   <h2 style="margin-top:0">People</h2>
-  <p class="mut">Add the email each person signs in with. <b>View</b> can look only, <b>Edit</b> can change orders, <b>Admin</b> can also manage people. For someone without a Google account, first add them in Firebase console → Authentication → Users → Add user, then add the same email here.</p>
+  <p class="mut">Add the email each person signs in with. <b>View</b> can look only, <b>Edit</b> can change orders, <b>Admin</b> can also manage people. People without a Google account can use "Create an account" on the sign-in screen with the same email, then confirm it from their inbox.</p>
   <div class="row"><input id="nEmail" type="email" placeholder="name@example.com" style="flex:1;min-width:200px">
     <select id="nRole"><option value="view">View</option><option value="edit" selected>Edit</option><option value="admin">Admin</option></select>
     <button class="pri" id="addBtn">Add</button></div>
@@ -79,6 +79,7 @@ auth.onAuthStateChanged(async u=>{
   $('#signin').hidden=!!u;$('#claim').hidden=true;$('#adminUi').hidden=true;
   if(!u){$('#who').textContent='Sign in to manage the tracker.';return}
   me=(u.email||'').toLowerCase();
+  if(!u.emailVerified){$('#who').innerHTML='Signed in as <b>'+esc(me)+'</b>, but this email isn\'t confirmed yet. Open <a href="./">the tracker</a> to confirm it, then come back. · <a href="#" id="so">Sign out</a>';$('#so').onclick=e=>{e.preventDefault();auth.signOut()};return}
   $('#who').innerHTML='Signed in as <b>'+esc(me)+'</b> · <a href="#" id="so">Sign out</a>';$('#so').onclick=e=>{e.preventDefault();auth.signOut()};
   let owner=null;try{const d=await fs.doc('meta/owner').get();owner=d.exists?d.data().email:null}catch(e){}
   if(!owner){$('#claim').hidden=false;return}
@@ -89,7 +90,7 @@ auth.onAuthStateChanged(async u=>{
 
 $('#claimBtn').onclick=async()=>{const m=$('#claimMsg');m.textContent='Claiming…';
   try{await fs.doc('meta/owner').set({email:me,t:new Date().toISOString()});await fs.doc('access/'+me).set({role:'admin',by:me,t:new Date().toISOString()});location.reload()}
-  catch(e){m.className='bad';m.textContent='Could not claim: '+(e.code||e.message)+'. Check the Firestore rules are published, and that your email is verified.'}};
+  catch(e){m.className='bad';m.textContent='Could not claim: '+(e.code||e.message)+'. Check that the Firestore rules are published.'}};
 
 let unsub=null;
 function listen(){if(unsub)return;unsub=fs.collection('access').onSnapshot(s=>{

@@ -16,7 +16,8 @@ The Kitting Tracker as a standalone web page. Data lives in a free Firebase proj
 
 1. **Firebase**: create a project at console.firebase.google.com. Turn on Firestore (production mode)
    and Authentication with the Google and Email/Password providers.
-   In Authentication → Settings → User actions, **untick "Enable create (sign-up)"** so only people you add can get email/password accounts.
+   Leave sign-up turned on (Google sign-in needs it). Uninvited accounts can sign in but see a "not invited" screen and can't read anything;
+   email/password accounts must confirm their email before the rules let them in.
    Authentication → Settings → Authorized domains: add `<your-github-name>.github.io`.
 2. Paste `firestore.rules` into Firestore → Rules and **Publish**.
 3. Fill in `firebase-config.js` with the web-app config.

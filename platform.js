@@ -113,6 +113,7 @@
       <input type="email" id="ktE" placeholder="Email" autocomplete="username">
       <input type="password" id="ktP" placeholder="Password" autocomplete="current-password">
       <button type="button" id="ktEB">Sign in</button>
+      <button type="button" class="link" id="ktC">Create an account with this email</button>
       <button type="button" class="link" id="ktR">Forgot password?</button>
       <div class="msg" id="ktM">${esc(note || '')}</div>`);
     const m = el.querySelector('#ktM');
@@ -124,14 +125,29 @@
     const go = () => auth.signInWithEmailAndPassword(el.querySelector('#ktE').value.trim(), el.querySelector('#ktP').value).catch(fail);
     el.querySelector('#ktEB').onclick = go;
     el.querySelector('#ktP').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    el.querySelector('#ktC').onclick = () => {
+      const em = el.querySelector('#ktE').value.trim(), pw = el.querySelector('#ktP').value;
+      if (!em || pw.length < 6) { m.textContent = 'Type your email and a password of at least 6 characters, then click this again.'; return; }
+      auth.createUserWithEmailAndPassword(em, pw).catch((e) => { m.textContent = e && e.code === 'auth/email-already-in-use' ? 'That email already has an account. Click Sign in instead.' : (e && e.message) || 'Could not create the account.'; });
+    };
     el.querySelector('#ktR').onclick = () => {
       const em = el.querySelector('#ktE').value.trim();
       if (!em) { m.textContent = 'Type your email first.'; return; }
       auth.sendPasswordResetEmail(em).then(() => { m.style.color = '#027a48'; m.textContent = 'Check your email for a reset link.'; }, fail);
     };
   }
+  function showVerify(auth, u) {
+    const el = overlay(`<h2>Check your email</h2><p>We sent a link to <b>${esc(u.email)}</b>. Click it to confirm the address, then come back and press the button below.</p>
+      <button type="button" class="pri" id="ktV">I've confirmed my email</button>
+      <button type="button" id="ktVR">Send the link again</button>
+      <button type="button" class="link" id="ktSO">Use a different account</button><div class="msg" id="ktM"></div>`);
+    const m = el.querySelector('#ktM');
+    el.querySelector('#ktV').onclick = async () => { await u.reload(); if (auth.currentUser.emailVerified) { await auth.currentUser.getIdToken(true); location.reload(); } else m.textContent = "Not confirmed yet. Check your inbox and spam folder."; };
+    el.querySelector('#ktVR').onclick = () => u.sendEmailVerification().then(() => { m.style.color = '#027a48'; m.textContent = 'Sent.'; }, (e) => { m.textContent = (e && e.message) || 'Could not send.'; });
+    el.querySelector('#ktSO').onclick = () => auth.signOut();
+  }
   function showNoAccess(auth, email) {
-    const el = overlay(`<h2>No access yet</h2><p>You're signed in as <b>${esc(email)}</b>, but this account hasn't been added to the tracker. Ask the tracker's admin to add it.</p>
+    const el = overlay(`<h2>No access yet</h2><p>You're signed in as <b>${esc(email)}</b>, but this account hasn't been invited to the tracker. Ask the tracker's admin to add this email address, then reload the page.</p>
       <button type="button" id="ktSO">Use a different account</button>`);
     el.querySelector('#ktSO').onclick = () => auth.signOut();
   }
@@ -161,6 +177,7 @@
         const start = () => { if (document.body) return Promise.resolve(); return new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true })); };
         await start();
         if (!u) { showSignIn(auth); return; }
+        if (!u.emailVerified) { if (!sessionStorage.getItem('ktVerSent:' + u.uid)) { sessionStorage.setItem('ktVerSent:' + u.uid, '1'); u.sendEmailVerification().catch(() => {}); } showVerify(auth, u); return; }
         const email = (u.email || '').toLowerCase();
         let role = null;
         try { const a = await fs.doc('access/' + email).get(); role = a.exists ? (a.data() || {}).role : null; } catch (e) { role = null; }

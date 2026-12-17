@@ -4,7 +4,8 @@ rules_version = '2';
 // managed on admin.html. The first verified account to open admin.html claims the owner role.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null && request.auth.token.email != null; }
+    // Verified email required: Google accounts are verified already; email/password accounts verify by email link.
+    function signedIn() { return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true; }
     function em() { return request.auth.token.email.lower(); }
     function ownerDoc() { return /databases/$(database)/documents/meta/owner; }
     function isOwner() { return signedIn() && exists(ownerDoc()) && get(ownerDoc()).data.email == em(); }
@@ -19,8 +20,7 @@ service cloud.firestore {
 
     match /meta/owner {
       allow read: if signedIn();
-      allow create: if signedIn() && request.auth.token.email_verified == true
-                    && request.resource.data.email == em();
+      allow create: if signedIn() && request.resource.data.email == em();
       allow update, delete: if false;
     }
     match /access/{email} {
