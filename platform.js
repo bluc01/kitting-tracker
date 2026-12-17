@@ -181,7 +181,7 @@
         const email = (u.email || '').toLowerCase();
         let role = null;
         try { const a = await fs.doc('access/' + email).get(); role = a.exists ? (a.data() || {}).role : null; } catch (e) { role = null; }
-        if (!role) { showNoAccess(auth, email); return; }
+        if (!role) role = 'view'; // anyone with a confirmed email can view; edit/admin are invite-only
         done = true; hideOverlay();
         // keep a profile so the Activity view can show names
         fs.doc('profiles/' + u.uid).set({ name: u.displayName || '', email, t: new Date().toISOString() }, { merge: true }).catch(() => {});

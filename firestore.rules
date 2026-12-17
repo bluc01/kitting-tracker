@@ -13,7 +13,8 @@ service cloud.firestore {
       let p = /databases/$(database)/documents/access/$(em());
       return exists(p) ? get(p).data.role : '';
     }
-    function canRead()  { return signedIn() && (isOwner() || role() in ['view', 'edit', 'admin']); }
+    // Any signed-in account with a confirmed email may view; editing still needs an invite.
+    function canRead()  { return signedIn(); }
     function canWrite() { return signedIn() && (isOwner() || role() in ['edit', 'admin']); }
     function isAdmin()  { return signedIn() && (isOwner() || role() == 'admin'); }
     function trackerCol(c) { return c in ['days', 'history', 'parts', 'config', 'audit']; }
