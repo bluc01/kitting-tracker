@@ -29,6 +29,11 @@ service cloud.firestore {
       allow write: if isAdmin()
                    && (request.resource == null || request.resource.data.role in ['view', 'edit', 'admin']);
     }
+    // who is online right now (only admins see it, for the People panel)
+    match /presence/{uid} {
+      allow read: if isAdmin();
+      allow write: if signedIn() && request.auth.uid == uid;
+    }
     match /profiles/{uid} {
       allow read: if canRead();
       allow write: if signedIn() && (request.auth.uid == uid || isAdmin());
