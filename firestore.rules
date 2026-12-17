@@ -1,0 +1,44 @@
+rules_version = '2';
+// Kitting Tracker access rules. Paste into Firebase console → Firestore Database → Rules → Publish.
+// Who may do what is stored in the database itself (access/{email} → role view | edit | admin),
+// managed on admin.html. The first verified account to open admin.html claims the owner role.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email != null; }
+    function em() { return request.auth.token.email.lower(); }
+    function ownerDoc() { return /databases/$(database)/documents/meta/owner; }
+    function isOwner() { return signedIn() && exists(ownerDoc()) && get(ownerDoc()).data.email == em(); }
+    function role() {
+      let p = /databases/$(database)/documents/access/$(em());
+      return exists(p) ? get(p).data.role : '';
+    }
+    function canRead()  { return signedIn() && (isOwner() || role() in ['view', 'edit', 'admin']); }
+    function canWrite() { return signedIn() && (isOwner() || role() in ['edit', 'admin']); }
+    function isAdmin()  { return signedIn() && (isOwner() || role() == 'admin'); }
+    function trackerCol(c) { return c in ['days', 'history', 'parts', 'config', 'audit']; }
+
+    match /meta/owner {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.token.email_verified == true
+                    && request.resource.data.email == em();
+      allow update, delete: if false;
+    }
+    match /access/{email} {
+      allow read: if signedIn() && (email == em() || isAdmin());
+      allow write: if isAdmin()
+                   && (request.resource == null || request.resource.data.role in ['view', 'edit', 'admin']);
+    }
+    match /profiles/{uid} {
+      allow read: if canRead();
+      allow write: if signedIn() && (request.auth.uid == uid || isAdmin());
+    }
+    // each person's own notepad and saved views
+    match /data/users/{uid}/{doc} {
+      allow read, write: if canRead() && request.auth.uid == uid;
+    }
+    match /{col}/{doc} {
+      allow read: if trackerCol(col) && canRead();
+      allow write: if trackerCol(col) && canWrite();
+    }
+  }
+}

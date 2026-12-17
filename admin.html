@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitting Tracker · Admin</title>
+<script src="vendor/firebase-app-compat.js"></script>
+<script src="vendor/firebase-auth-compat.js"></script>
+<script src="vendor/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<style>
+  :root{color-scheme:light dark;--bd:#d0d4db;--mut:#667;--ok:#027a48;--bad:#b42318;--pri:#2563eb}
+  body{font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:760px;margin:28px auto;padding:0 16px}
+  h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px}
+  .mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+  section{border:1px solid var(--bd);border-radius:12px;padding:14px 16px;margin-top:14px}
+  button,input,select{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid var(--bd);background:Canvas;color:CanvasText}
+  button{cursor:pointer;font-weight:600}button.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+  table{border-collapse:collapse;width:100%}td,th{padding:6px 4px;border-bottom:1px solid var(--bd);text-align:left}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  progress{width:100%}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Kitting Tracker admin</h1>
+<div class="mut" id="who">Loading…</div>
+<p><a href="./">← Back to the tracker</a></p>
+
+<section id="signin" hidden>
+  <div class="row"><button class="pri" id="gBtn">Sign in with Google</button></div>
+  <div class="row" style="margin-top:10px"><input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button id="eBtn">Sign in</button></div>
+  <div id="siMsg" class="bad"></div>
+</section>
+
+<section id="claim" hidden>
+  <h2 style="margin-top:0">Set up this tracker</h2>
+  <p>Nobody owns this tracker yet. Claim it with the account you're signed in with. The owner can always manage people and data.</p>
+  <button class="pri" id="claimBtn">Claim as owner</button> <span id="claimMsg"></span>
+</section>
+
+<div id="adminUi" hidden>
+<section>
+  <h2 style="margin-top:0">People</h2>
+  <p class="mut">Add the email each person signs in with. <b>View</b> can look only, <b>Edit</b> can change orders, <b>Admin</b> can also manage people. For someone without a Google account, first add them in Firebase console → Authentication → Users → Add user, then add the same email here.</p>
+  <div class="row"><input id="nEmail" type="email" placeholder="name@example.com" style="flex:1;min-width:200px">
+    <select id="nRole"><option value="view">View</option><option value="edit" selected>Edit</option><option value="admin">Admin</option></select>
+    <button class="pri" id="addBtn">Add</button></div>
+  <div id="pMsg"></div>
+  <table style="margin-top:10px"><thead><tr><th>Email</th><th>Access</th><th></th></tr></thead><tbody id="people"></tbody></table>
+</section>
+
+<section>
+  <h2 style="margin-top:0">Import data</h2>
+  <p class="mut">Load the export file from the Claude version of the tracker. Records with the same name are overwritten; nothing else is deleted. Run it once at switch-over, and again later if you need to bring over newer changes.</p>
+  <div class="row"><input type="file" id="file" accept=".json,application/json"><label><input type="checkbox" id="withAudit" checked> Include activity log</label><label><input type="checkbox" id="withMine" checked> Include my notepad and saved views</label></div>
+  <div id="iSum" class="mut" style="margin-top:8px"></div>
+  <button class="pri" id="impBtn" disabled style="margin-top:8px">Import</button>
+  <progress id="iProg" value="0" max="1" hidden></progress>
+  <div id="iMsg"></div>
+</section>
+</div>
+
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+if(!window.KT_FIREBASE_CONFIG||!KT_FIREBASE_CONFIG.apiKey){$('#who').textContent='Fill in firebase-config.js first.';return}
+firebase.initializeApp(KT_FIREBASE_CONFIG);
+const auth=firebase.auth(),fs=firebase.firestore();
+if(window.KT_EMULATOR){auth.useEmulator('http://'+KT_EMULATOR.auth);const[h,p]=KT_EMULATOR.firestore.split(':');fs.useEmulator(h,+p)}
+fs.settings({ignoreUndefinedProperties:true,merge:true});
+let me='';
+
+$('#gBtn').onclick=()=>{const p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});auth.signInWithPopup(p).catch(e=>$('#siMsg').textContent=e.message)};
+$('#eBtn').onclick=()=>auth.signInWithEmailAndPassword($('#em').value.trim(),$('#pw').value).catch(e=>$('#siMsg').textContent=e.message);
+
+auth.onAuthStateChanged(async u=>{
+  $('#signin').hidden=!!u;$('#claim').hidden=true;$('#adminUi').hidden=true;
+  if(!u){$('#who').textContent='Sign in to manage the tracker.';return}
+  me=(u.email||'').toLowerCase();
+  $('#who').innerHTML='Signed in as <b>'+esc(me)+'</b> · <a href="#" id="so">Sign out</a>';$('#so').onclick=e=>{e.preventDefault();auth.signOut()};
+  let owner=null;try{const d=await fs.doc('meta/owner').get();owner=d.exists?d.data().email:null}catch(e){}
+  if(!owner){$('#claim').hidden=false;return}
+  let role='';try{const a=await fs.doc('access/'+me).get();role=a.exists?a.data().role:''}catch(e){}
+  if(owner!==me&&role!=='admin'){$('#who').innerHTML+='<br><span class="bad">This account is not an admin of the tracker.</span>';return}
+  $('#adminUi').hidden=false;listen();
+});
+
+$('#claimBtn').onclick=async()=>{const m=$('#claimMsg');m.textContent='Claiming…';
+  try{await fs.doc('meta/owner').set({email:me,t:new Date().toISOString()});await fs.doc('access/'+me).set({role:'admin',by:me,t:new Date().toISOString()});location.reload()}
+  catch(e){m.className='bad';m.textContent='Could not claim: '+(e.code||e.message)+'. Check the Firestore rules are published, and that your email is verified.'}};
+
+let unsub=null;
+function listen(){if(unsub)return;unsub=fs.collection('access').onSnapshot(s=>{
+  const rows=s.docs.map(d=>({e:d.id,...d.data()})).sort((a,b)=>a.e.localeCompare(b.e));
+  $('#people').innerHTML=rows.map(r=>`<tr><td>${esc(r.e)}</td><td><select data-e="${esc(r.e)}">${['view','edit','admin'].map(x=>`<option value="${x}"${r.role===x?' selected':''}>${x[0].toUpperCase()+x.slice(1)}</option>`).join('')}</select></td><td>${r.e===me?'<span class="mut">you</span>':`<button data-rm="${esc(r.e)}">Remove</button>`}</td></tr>`).join('');
+},e=>{$('#pMsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>'})}
+$('#people').addEventListener('change',async e=>{const s=e.target.closest('select[data-e]');if(!s)return;try{await fs.doc('access/'+s.dataset.e).set({role:s.value,by:me,t:new Date().toISOString()});$('#pMsg').innerHTML='<span class="ok">Saved.</span>'}catch(er){$('#pMsg').innerHTML='<span class="bad">'+esc(er.message)+'</span>'}});
+$('#people').addEventListener('click',async e=>{const b=e.target.closest('button[data-rm]');if(!b)return;if(!confirm('Remove '+b.dataset.rm+'? They will lose access.'))return;try{await fs.doc('access/'+b.dataset.rm).delete()}catch(er){$('#pMsg').innerHTML='<span class="bad">'+esc(er.message)+'</span>'}});
+$('#addBtn').onclick=async()=>{const em=$('#nEmail').value.trim().toLowerCase();if(!/^[^@\s\/]+@[^@\s\/]+\.[^@\s\/]+$/.test(em)){$('#pMsg').innerHTML='<span class="bad">Type a full email address.</span>';return}
+  try{await fs.doc('access/'+em).set({role:$('#nRole').value,by:me,t:new Date().toISOString()});$('#nEmail').value='';$('#pMsg').innerHTML='<span class="ok">Added '+esc(em)+'. They can sign in now.</span>'}catch(er){$('#pMsg').innerHTML='<span class="bad">'+esc(er.message)+'</span>'}};
+
+// ---------- import ----------
+const COLS=['config','days','history','parts','audit','profiles'];
+let DATA=null;
+$('#file').onchange=async()=>{const f=$('#file').files[0];DATA=null;$('#impBtn').disabled=true;if(!f)return;
+  try{const j=JSON.parse(await f.text());if(!j||typeof j!=='object'||!COLS.some(c=>j[c]))throw new Error('not a tracker export');DATA=j;
+    $('#iSum').textContent=COLS.concat('mine').map(c=>`${c}: ${Object.keys(j[c]||{}).length}`).join(' · ');$('#impBtn').disabled=false}
+  catch(e){$('#iSum').innerHTML='<span class="bad">That file is not a tracker export ('+esc(e.message)+').</span>'}};
+$('#impBtn').onclick=async()=>{if(!DATA)return;const cols=COLS.filter(c=>c!=='audit'||$('#withAudit').checked);
+  const items=[];for(const c of cols)for(const [id,d] of Object.entries(DATA[c]||{}))if(d&&typeof d==='object'&&/^[\w.\-~:@+]+$/.test(id))items.push([c+'/'+id,d]);
+  const uid=auth.currentUser&&auth.currentUser.uid;if(uid&&$('#withMine').checked)for(const [id,d] of Object.entries(DATA.mine||{}))if(d&&typeof d==='object'&&/^[\w.\-~:@+]+$/.test(id))items.push(['data/users/'+uid+'/'+id,d]);
+  if(!confirm(`Write ${items.length} records into the tracker? Records with the same name will be replaced.`))return;
+  $('#impBtn').disabled=true;const pr=$('#iProg');pr.hidden=false;pr.max=items.length;pr.value=0;const m=$('#iMsg');m.textContent='';
+  try{for(let i=0;i<items.length;i+=400){const b=fs.batch();for(const [p,d] of items.slice(i,i+400))b.set(fs.doc(p),d);await b.commit();pr.value=Math.min(items.length,i+400);m.textContent=`Imported ${pr.value} of ${items.length}…`}
+    m.innerHTML=`<span class="ok">Done. Imported ${items.length} records.</span>`}
+  catch(e){m.innerHTML='<span class="bad">Stopped at '+pr.value+': '+esc(e.message)+'. You can run it again; it will overwrite what was already written.</span>'}
+  $('#impBtn').disabled=false};
+})();
+</script>
+</body>
+</html>
